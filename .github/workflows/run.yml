@@ -1,0 +1,18 @@
+name: Tektite SFT Gen
+on:
+  workflow_dispatch: # Manual trigger only — no cron
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 255
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install requests datasets huggingface_hub
+      - env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python .github/workflows/gen.py
