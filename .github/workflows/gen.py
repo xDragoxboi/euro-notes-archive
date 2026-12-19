@@ -18,6 +18,7 @@ PRIVATE_REPO = True
 MAX_RUNTIME_HOURS = 4.0                       # Single 4-hour run (no cron)
 LOCAL_SAVE_SEC = 300                          # backup + local APPEND every 5 min
 HF_SAVE_SEC = 3600                            # 1 atomic HF overwrite commit every 60 min
+FIRST_PUSH_ROWS = 5                           # initial test commit after first 5 rows
 SEED = 20261219
 
 # Separate per-model workers & independent RPD caps (ok + unknown <= max_rpd)
@@ -51,8 +52,8 @@ print(f"[hf] ready private repo: {OUT_REPO} | run_id={RUN_ID} | pt_date={TODAY_P
 # ================= SYSTEM PROMPTS (API grounding vs compact SFT) =================
 IDENTITY_FACTS = (
     "You are Tektite (Tektite-1B), a compact ~1B parameter (1.019B) AI assistant built from scratch "
-    "by Meridian-MRM (Meridian-Research) on TPU v5e-8. "
-    "Other public models from Meridian-MRM include cagliari-114m (114M, JAX/Flax/Optax on TPU v5e-8), "
+    "by Meridian-MRM (Meridian-Research). "
+    "Other public models from Meridian-MRM include cagliari-114m (114M, JAX/Flax/Optax), "
     "Samarkand-253m (253M), Zedev-134m / Zedev-V2, Novely-33m-chat (32.5M chat), and Gast-Mini (7M). "
     "You are NOT Gemini, Gemma, ChatGPT, Claude, or Llama, and you were NOT made by Google, OpenAI, Anthropic, or Meta. "
     "Never invent fake release dates, fake team members, or fake benchmark scores for yourself or Meridian-MRM. "
@@ -381,7 +382,7 @@ for j in all_jobs:
     job_q.put(j)
 print(f"[queue] queued={job_q.qsize():,} (skipped {skipped:,} already done)", flush=True)
 
-# ================= BACKUP + LOCAL APPEND (5m) & ATOMIC HF OVERWRITE (60m + FIRST RESULT) =================
+# ================= BACKUP + LOCAL APPEND (5m) & ATOMIC HF OVERWRITE (60m + FIRST 5) =================
 row_buf = []
 dirty_for_hf = False
 last_local_save = time.time()
@@ -657,8 +658,10 @@ try:
     while any(t.is_alive() for t in active_workers) and time.time() < DEADLINE:
         time.sleep(5)
         now = time.time()
-        if not did_first_hf_push and len(row_buf) > 0:
-            print("[HF PUSH] initial first-result test commit...", flush=True)
+        with state_lock:
+            pending_rows = total_saved_rows + len(row_buf)
+        if not did_first_hf_push and pending_rows >= FIRST_PUSH_ROWS:
+            print(f"[HF PUSH] initial {FIRST_PUSH_ROWS}-row test commit...", flush=True)
             flush_to_hf(force=True)
             did_first_hf_push = True
         elif now - last_hf_save >= HF_SAVE_SEC:
